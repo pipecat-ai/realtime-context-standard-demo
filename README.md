@@ -11,9 +11,11 @@ and read.
 This demo is a voice agent built on RCS Alpha with Pipecat's
 [expressive conversation](https://docs.pipecat.ai/pipecat/features/expressive-conversation):
 
-- **Perception.** Pipecat Tone's reader hears how each customer turn was meant: their
-  emotion, and whether they're sarcastic. The LLM reads it at the head of their
-  message, such as `([emotion angry=0.81, neutral=0.12],[sarcasm value=0.04]) Where's my order?`.
+- **Perception.** Two readers say how each customer turn came across. Pipecat Tone
+  reads the words: their emotion, and whether they're sarcastic. Pipecat Voice Reader
+  hears the voice: its tone, how animated it is, laughter, how fast they speak, and
+  whether the delivery sounds sarcastic. The LLM reads both in one reading at the head
+  of their message, such as `([emotion angry=0.81, neutral=0.12],[sarcasm value=0.04],[tone frustrated=0.86, neutral=0.10],[arousal value=0.73],[laughter value=0.01],[speech_rate value=3.7],[sarcasm_voice value=0.20]) Where's my order?`.
 - **Expression.** Pipecat Tone's tagger marks up each sentence of the reply with its
   delivery, sounds, pauses and stressed words, and the TTS performs them:
   `<<sympathetic>> I'm so sorry about the wait.` With `use_tagger` off, the LLM writes
@@ -32,13 +34,18 @@ customer is done.
 ## Server
 
 ```
-Deepgram Flux (STT) → Tone reader → avatar listener → PhoneLLM Mini on Baseten (LLM)
-    → Tone tagger → ElevenLabs v4 Text-to-Dialogue (TTS) → phone timer → avatar director
-    → lipsync
+Deepgram Flux (STT) → perception reader → avatar listener → PhoneLLM Mini on Baseten
+    (LLM) → Tone tagger → ElevenLabs v4 Text-to-Dialogue (TTS) → phone timer
+    → avatar director → lipsync
 ```
 
-- **Tone reader** reads each user turn, with the bot's line before it, for emotion and
-  sarcasm. The LLM gets the reading with the user's message.
+- **Perception reader** (`server/perception.py`) asks two readers about each user turn
+  and writes their signals in one reading, which the LLM gets with the user's message.
+  Pipecat Tone reads the turn's words, with the bot's line before it, for emotion and
+  sarcasm. Pipecat Voice Reader hears the user's speech each time they stop, on the
+  CPU in about a tenth of a second, for the voice's tone, arousal, laughter, speech
+  rate and sarcasm. It listens on a Silero VAD of its own, whose frames go no further,
+  so turns stay Flux's alone.
 - **Avatar listener** (`server/avatar/listener.py`) has the avatar listen as the user
   talks. It nods along at the user's pauses, from their audio alone: the likelier the
   longer they've talked, never closer than about two seconds apart. With
@@ -46,7 +53,7 @@ Deepgram Flux (STT) → Tone reader → avatar listener → PhoneLLM Mini on Bas
   transcript as each phrase ends, at most every second and a half, for a reaction
   (shocked, a laugh, a sympathetic shake of the head) and the face Sam listens with. A
   reading that comes back after the user has said much more is dropped, a reaction
-  replaces the nod it lands with, and each plays once a turn. A turn the Tone reader
+  replaces the nod it lands with, and each plays once a turn. A turn Pipecat Tone
   reads as angry takes Sam aback as it ends: she looks shocked until she answers.
 - **Tone tagger** voices each sentence the LLM writes with the TTS's tags, breaths
   included.
@@ -78,7 +85,7 @@ Set at session start, in the `/start` request's `body`:
 | `detect_backchannels` | `"true"` (default), `"false"`          | `"true"` keeps Sam talking through the user's backchannels ("mm-hmm"), which the transcript shows in grey; `"false"` lets them interrupt her. See `server/backchannel/`. |
 | `demo`                | `"false"` (default), `"true"`          | `"true"` has a scripted caller talk to Sam in place of the mic. See `server/demo.py`. |
 
-The Tone reader runs either way.
+The perception reader runs either way.
 
 ### Run locally
 
@@ -89,8 +96,8 @@ uv sync
 uv run bot.py
 ```
 
-Open http://localhost:7860/client. The first session downloads the Tone models and
-the backchannel model from Hugging Face before the pipeline starts. Their repos are
+Open http://localhost:7860/client. The first session downloads the Tone models, the
+Voice Reader and the backchannel model from Hugging Face before the pipeline starts. Their repos are
 public, so no token is needed. The Pipecat Cloud image has them built in.
 
 Server env, in `server/.env` (from `server/env.example`):
@@ -129,7 +136,7 @@ The suite starts a fresh bot for each run, and writes logs and `results.jsonl` t
 
 Deploys to the `daily-demos` organization as `realtime-context-standard-demo` on an
 `agent-2x` profile with Krisp VIVA on, built in the cloud from `server/Dockerfile`,
-which builds the Tone and backchannel models into the image so calls don't download
+which builds the Tone, Voice Reader and backchannel models into the image so calls don't download
 them as they start.
 
 Tagger mode's PhoneLLM Mini runs on Baseten, which scales it to zero 15 minutes after
@@ -166,8 +173,8 @@ to Sam through a typical call, with a range of feelings, tool calls and backchan
 It starts on its own where the browser allows audio without a tap, and otherwise on
 the call button.
 
-Under each user line are the Tone reader's emotion and sarcasm; under
-each bot line, the line as it was voiced, rebuilt from `bot-output`'s delivery and
+Under each user line are its readings: the words' emotion and sarcasm, and the voice's
+tone, sarcasm and laughter. Under each bot line, the line as it was voiced, rebuilt from `bot-output`'s delivery and
 the sounds and pauses performed. With the backchannel detector on, what the user
 said while Sam talked through it shows in a grey, dashed bubble labelled
 "backchannel".

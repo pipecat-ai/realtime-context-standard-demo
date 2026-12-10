@@ -8,8 +8,8 @@
 
 The caller's lines walk through a typical support call that runs the range of
 feelings, from relieved to sarcastic, angry, sad, surprised and amused, so
-the Tone reader, the LLM's replies and the tagger's delivery all have something
-to show, along with a tool call for each order. While Sam reads out an order,
+the perception reader, the LLM's replies and the tagger's delivery all have
+something to show, along with a tool call for each order. While Sam reads out an order,
 the caller now and then backchannels, "uh-huh" or "right", which the
 backchannel detector keeps from interrupting. ElevenLabs v4 voices each line, performed with its tags, in a male
 voice.
@@ -97,9 +97,10 @@ class Line:
 # A caller with a camping trip on Friday: order 48213, a tent, has shipped;
 # 39560, boots, was delivered; and 51077, a sleeping bag, is still processing
 # (tools.py). Each line reads naturally whatever Sam said before it, so the
-# call holds together however the LLM words its replies. The reader reads the
-# words, not the voice, so each feeling is in them. Each line is one sentence,
-# its only question at the end: Flux can end a turn at any sentence's end.
+# call holds together however the LLM words its replies. Each feeling is in
+# the words, for Pipecat Tone, and in the voice, performed by the line's tag, for
+# the Voice Reader. Each line is one sentence, its only question at the end: Flux
+# can end a turn at any sentence's end.
 SCRIPT = [
     Line(
         "Hi, yeah, I'm calling about a tent I ordered, order four eight two one three, can "

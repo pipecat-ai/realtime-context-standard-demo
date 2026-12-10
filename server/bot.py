@@ -7,10 +7,12 @@
 """Northwind Outfitters support agent.
 
 A customer service voice agent for an outdoor gear shop, on a cascade pipeline
-with Pipecat Tone reading the user and voicing the bot:
+with Pipecat Tone and Pipecat Voice Reader reading the user, and Tone voicing the
+bot:
 
-    Deepgram Flux (STT) → Tone reader → PhoneLLM Mini on Baseten (LLM)
-        → Tone tagger → ElevenLabs v4 Text-to-Dialogue (TTS) → lipsync
+    Deepgram Flux (STT) → perception reader (Tone and Voice Reader)
+        → PhoneLLM Mini on Baseten (LLM) → Tone tagger
+        → ElevenLabs v4 Text-to-Dialogue (TTS) → lipsync
 
 The lipsync processor reads the bot's voice for its mouth shapes, which the
 client's avatar speaks with (``lipsync/``, from pipecat-visemes), and the
@@ -47,6 +49,7 @@ from loguru import logger
 from pipecat.evals.transport import EvalTransportParams
 from pipecat.expressive.perception import format_perception
 from pipecat.expressive.policy import ExpressionGuidance, ExpressionPolicy
+from pipecat.expressive.processors.tone_tagger import PipecatToneTagger
 from pipecat.frames.frames import LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -57,8 +60,6 @@ from pipecat.processors.aggregators.llm_response_universal import (
     UserTurnStoppedMessage,
 )
 from pipecat.processors.frameworks.rtvi import RTVIFunctionCallReportLevel, RTVIObserverParams
-from pipecat.processors.tone.reader import PipecatToneReader
-from pipecat.processors.tone.tagger import PipecatToneTagger
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.baseten.llm import BasetenLLMService
@@ -74,7 +75,7 @@ from pipecat.services.tts_service import TTSService
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.transports.daily.transport import DailyParams
 from pipecat.turns.user_mute import MuteUntilFirstBotCompleteUserMuteStrategy
-from pipecat.turns.user_turn_completion_mixin import (
+from pipecat.turns.user_turn_completion import (
     USER_TURN_COMPLETION_INSTRUCTIONS,
     UserTurnCompletionConfig,
 )
@@ -91,7 +92,8 @@ from cold_start import ColdStartGuard
 from demo import DemoCaller
 from lipsync import LipsyncMessageRelay, LipsyncProcessor
 from meter import MoodMeter
-from prefetch import READER, TAGGER
+from perception import CallerPerceptionReader
+from prefetch import TAGGER
 from tools import TOOLS, OrderStore
 
 load_dotenv(override=True)
@@ -124,12 +126,16 @@ SYSTEM_INSTRUCTION = (
     "emojis, lists, or other formatting that can't be spoken, and never reply with nothing."
 )
 
-# What the LLM does with the Tone reader's readings, with or without the tagger.
+# What the LLM does with the readings, with or without the tagger: Tone's emotion
+# and sarcasm, from the words, and the Voice Reader's tone and sarcasm_voice, from
+# the voice. The voice's sarcasm is a weak cue on its own, so it counts with the
+# words'.
 READING_GUIDANCE = [
-    "If the customer sounds angry or frustrated at 0.7 or above, apologize once, "
-    "then focus on fixing the problem.",
-    "If sarcasm is 0.7 or above, the customer means the opposite of their words: "
-    "answer what they mean.",
+    "If the customer's emotion is angry or their tone frustrated at 0.7 or above, "
+    "apologize once, then focus on fixing the problem.",
+    "If sarcasm is 0.7 or above, or the words are positive while the tone is frustrated, "
+    "or sarcasm and sarcasm_voice are both 0.5 or above, the customer means the opposite "
+    "of their words: answer what they mean.",
 ]
 
 # Pipecat's instructions for marking each user turn complete or not, and that a
@@ -279,10 +285,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     flux = BackchannelFluxSTTService if options.detect_backchannels else DeepgramFluxSTTService
     stt = flux(api_key=os.environ["DEEPGRAM_API_KEY"])
 
-    # Reads each final transcription for the user's emotion and sarcasm, with
-    # the bot's line before it. The LLM gets the reading at the head of the
-    # user's message.
-    tone_reader = PipecatToneReader(**READER)
+    # Tone reads each final transcription for the user's emotion and sarcasm,
+    # with the bot's line before it, and the Voice Reader hears how they said
+    # it. The LLM gets both in one reading at the head of the user's message.
+    perception_reader = CallerPerceptionReader()
 
     llm = build_llm(options)
     tts = build_tts(options)
@@ -318,7 +324,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             stt,
             # Next to the STT, so RTVI's user-input waits for the reading: it goes
             # out once a transcription passes the processor after the STT.
-            tone_reader,
+            perception_reader,
             # The avatar's nods and reactions as the user talks, from their audio
             # and the interim transcript.
             AvatarListener(context, read=bool(os.getenv("TYPESAFE_API_KEY"))),
@@ -384,7 +390,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message: UserTurnStoppedMessage):
         if message.perception:
-            logger.info(f"Tone: {format_perception(message.perception)}")
+            logger.info(f"Perception: {format_perception(message.perception)}")
             await worker.rtvi.send_server_message(mood.read(message.perception))
 
     @transport.event_handler("on_client_connected")

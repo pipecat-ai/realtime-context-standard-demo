@@ -31,7 +31,7 @@ interface SegmentDelivery {
 
 /**
  * What RTVI 2.3.0 says about how each line was said, which client-react's
- * conversation leaves out: the Tone reader's reading of each user line, and
+ * conversation leaves out: the reading of each user line, its words and voice, and
  * the delivery the bot spoke each of its segments in, word by word. And the
  * caller's mood over the call, which the bot works out from the readings.
  */
