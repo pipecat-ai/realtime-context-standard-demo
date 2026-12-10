@@ -13,7 +13,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project --no-dev
 
 # The models each call would otherwise download from Hugging Face as it starts,
-# holding Sam's greeting: the Tone reader and tagger, and the backchannel model.
+# holding Sam's greeting: the Tone reader and tagger, the Voice Reader, and the
+# backchannel model.
 # Calls load these copies and never ask Hugging Face.
 ENV HF_HOME=/app/models/huggingface \
     BACKCHANNEL_CACHE_DIR=/app/models/backchannel
@@ -26,6 +27,7 @@ ENV HF_HUB_OFFLINE=1
 COPY ./bot.py bot.py
 COPY ./tools.py tools.py
 COPY ./meter.py meter.py
+COPY ./perception.py perception.py
 COPY ./demo.py demo.py
 COPY ./cold_start.py cold_start.py
 COPY ./avatar avatar

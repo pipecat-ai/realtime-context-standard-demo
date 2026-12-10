@@ -65,7 +65,7 @@ function Bubble({
   )
 }
 
-/** The user's lines, and the Tone reader's reading of each under the bubble. */
+/** The user's lines, and how each was read, its words and voice, under the bubble. */
 export function UserTurn({
   message,
   showData,
